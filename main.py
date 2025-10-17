@@ -1,5 +1,6 @@
 
 import os
+import uuid
 from typing import List, Dict, TypedDict, Annotated
 from dotenv import load_dotenv
 import arxiv
@@ -9,6 +10,11 @@ import serpapi
 from langchain_groq import ChatGroq
 from langchain_huggingface import HuggingFaceEmbeddings
 from langgraph.graph import StateGraph, END
+
+# Memory (ChromaDB) imports
+import chromadb
+from chromadb.config import Settings
+from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunction
 
 # Load environment variables
 load_dotenv()
@@ -26,10 +32,67 @@ class ResearchState(TypedDict):
     final_report: str                   # Final synthesized report
     search_iterations: int              # Track search attempts
     error: str                          # Error messages if any
+    memory_hits: List[Dict]             # Retrieved items from memory
 
 
 # ============================================================================
-# PART 2: SEARCH TOOLS
+# PART 2: MEMORY (ChromaDB)
+# ============================================================================
+
+# Initialize persistent vector memory
+_MEMORY_DIR = "memory_db"
+
+_embedding_fn = SentenceTransformerEmbeddingFunction(
+    model_name="sentence-transformers/all-MiniLM-L6-v2"
+)
+
+_chroma_client = chromadb.PersistentClient(path=_MEMORY_DIR, settings=Settings(allow_reset=False))
+_memory_collection = _chroma_client.get_or_create_collection(
+    name="research_memory",
+    embedding_function=_embedding_fn,
+)
+
+def memory_search(query: str, n_results: int = 3) -> List[Dict]:
+    """Retrieve semantically similar past reports/snippets from memory."""
+    try:
+        q = _memory_collection.query(query_texts=[query], n_results=n_results)
+        results: List[Dict] = []
+        ids = q.get("ids", [[]])[0]
+        docs = q.get("documents", [[]])[0]
+        metas = q.get("metadatas", [[]])[0]
+        for i in range(len(ids)):
+            meta = metas[i] or {}
+            results.append({
+                "title": meta.get("title", f"Memory Item {i+1}"),
+                "url": meta.get("url", ""),
+                "summary": (docs[i] or "")[:500],
+                "source_type": "memory"
+            })
+        if results:
+            print(f"✓ Retrieved {len(results)} memory items")
+        return results
+    except Exception as e:
+        print(f"⚠ Memory search failed: {e}")
+        return []
+
+def memory_save(query: str, report: str, sources: List[Dict]) -> None:
+    """Persist the final report and minimal source metadata for future recall."""
+    try:
+        doc_id = str(uuid.uuid4())
+        # Concise metadata to aid future filtering
+        meta = {
+            "query": query,
+            "title": f"Report: {query[:60]}",
+            "num_sources": len(sources),
+        }
+        _memory_collection.add(ids=[doc_id], documents=[report], metadatas=[meta])
+        print("✓ Saved report to memory")
+    except Exception as e:
+        print(f"⚠ Memory save failed: {e}")
+
+
+# ============================================================================
+# PART 3: SEARCH TOOLS
 # ============================================================================
 
 def search_arxiv(query: str, max_results: int = 5) -> List[Dict]:
@@ -105,12 +168,15 @@ def search_node(state: ResearchState) -> ResearchState:
     
     query = state["query"]
     
-    # Search both arXiv and web
+    # First: recall from memory
+    memory_results = memory_search(query, n_results=3)
+
+    # Then: search both arXiv and web
     arxiv_results = search_arxiv(query, max_results=5)
     web_results = search_web(query, num_results=5)
     
     # Combine all sources
-    all_sources = arxiv_results + web_results
+    all_sources = memory_results + arxiv_results + web_results
     
     if not all_sources:
         return {
@@ -125,7 +191,8 @@ def search_node(state: ResearchState) -> ResearchState:
         **state,
         "raw_sources": all_sources,
         "search_iterations": state.get("search_iterations", 0) + 1,
-        "error": ""
+        "error": "",
+        "memory_hits": memory_results
     }
 
 
@@ -276,6 +343,11 @@ Be analytical. Highlight consensus and contradictions. Write in clear, professio
         final_report += sources_section
         
         print("✓ Report synthesized successfully")
+        # Persist to memory for future recall
+        try:
+            memory_save(state['query'], final_report, state.get('relevant_sources', []))
+        except Exception as e:
+            print(f"⚠ Failed to persist report to memory: {e}")
         
         return {
             **state,
