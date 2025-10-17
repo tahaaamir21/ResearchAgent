@@ -11,16 +11,11 @@ st.set_page_config(page_title="AI Research Agent", page_icon="🤖", layout="wid
 st.title("🤖 AI Research Agent")
 st.write("Search, filter, summarize, and synthesize research from arXiv and the web. Now with memory.")
 
+# Note: API keys are loaded from environment variables (e.g., .env) only.
+
 with st.sidebar:
-    st.header("Settings")
-    groq_key = st.text_input("GROQ_API_KEY", os.getenv("GROQ_API_KEY") or "", type="password")
-    serp_key = st.text_input("SERPAPI_KEY", os.getenv("SERPAPI_KEY") or "", type="password")
-    if st.button("Save Keys"):
-        if groq_key:
-            os.environ["GROQ_API_KEY"] = groq_key
-        if serp_key:
-            os.environ["SERPAPI_KEY"] = serp_key
-        st.success("Keys saved for this session.")
+    st.header("About")
+    st.caption("This app uses environment variables for API keys. Create a .env file with GROQ_API_KEY and SERPAPI_KEY, or export them in your shell before running.")
 
 query = st.text_area("Research question", placeholder="e.g., What are the latest findings on quantum computing noise reduction techniques?", height=100)
 
