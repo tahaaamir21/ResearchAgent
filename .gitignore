@@ -43,3 +43,6 @@ research_report.txt
 venv/
 env/
 ENV/
+ 
+# ChromaDB persistent storage
+memory_db/
