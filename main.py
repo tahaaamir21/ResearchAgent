@@ -19,6 +19,9 @@ from chromadb.utils.embedding_functions import SentenceTransformerEmbeddingFunct
 # Load environment variables
 load_dotenv()
 
+# Groq chat model used by all LLM nodes
+GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+
 # ============================================================================
 # PART 1: STATE DEFINITION
 # ============================================================================
@@ -205,7 +208,7 @@ def filter_node(state: ResearchState) -> ResearchState:
     
     # Initialize Groq LLM
     llm = ChatGroq(
-        model="llama-3.1-8b-instant",
+        model=GROQ_MODEL,
         temperature=0,
         api_key=os.getenv("GROQ_API_KEY")
     )
@@ -255,7 +258,7 @@ def summarize_node(state: ResearchState) -> ResearchState:
         return {**state, "summaries": []}
     
     llm = ChatGroq(
-        model="llama-3.1-8b-instant",
+        model=GROQ_MODEL,
         temperature=0.2,
         api_key=os.getenv("GROQ_API_KEY")
     )
@@ -304,7 +307,7 @@ def synthesize_node(state: ResearchState) -> ResearchState:
         }
     
     llm = ChatGroq(
-        model="llama-3.1-8b-instant",
+        model=GROQ_MODEL,
         temperature=0.3,  # Slightly higher for better synthesis
         api_key=os.getenv("GROQ_API_KEY")
     )
